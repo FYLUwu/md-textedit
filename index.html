@@ -586,11 +586,13 @@ const CATS = {
   Other:         { color: '#94a3b8', emoji: '📦' },
 };
 
-let expenses = JSON.parse(localStorage.getItem('ledger_expenses') || '[]');
+let expenses = [];
 let activeFilter = 'all';
 
-function save() {
-  localStorage.setItem('ledger_expenses', JSON.stringify(expenses));
+async function loadExpenses() {
+  const res = await fetch('/api/expenses');
+  expenses = await res.json();
+  render();
 }
 
 function fmt(n) {
@@ -623,7 +625,7 @@ function filteredExpenses() {
   return expenses;
 }
 
-function addExpense() {
+async function addExpense() {
   const amount = parseFloat(document.getElementById('inputAmount').value);
   const category = document.getElementById('inputCategory').value;
   const desc = document.getElementById('inputDesc').value.trim();
@@ -632,15 +634,16 @@ function addExpense() {
   if (!amount || amount <= 0) { showToast('Enter a valid amount'); return; }
   if (!date) { showToast('Pick a date'); return; }
 
-  expenses.unshift({
-    id: Date.now(),
-    amount,
-    category,
-    desc: desc || category,
-    date,
+  const res = await fetch('/api/expenses', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ amount, category, desc: desc || category, date }),
   });
 
-  save();
+  if (!res.ok) { showToast('Error saving expense'); return; }
+
+  const newExpense = await res.json();
+  expenses.unshift(newExpense);
   render();
   showToast('Expense added');
 
@@ -648,9 +651,10 @@ function addExpense() {
   document.getElementById('inputDesc').value = '';
 }
 
-function deleteExpense(id) {
+async function deleteExpense(id) {
+  const res = await fetch(`/api/expenses/${id}`, { method: 'DELETE' });
+  if (!res.ok) { showToast('Error deleting'); return; }
   expenses = expenses.filter(e => e.id !== id);
-  save();
   render();
   showToast('Removed');
 }
@@ -679,7 +683,6 @@ function renderStats() {
   const now = new Date();
   document.getElementById('monthName').textContent = now.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
 
-  // Top category (all time)
   const catTotals = {};
   expenses.forEach(e => { catTotals[e.category] = (catTotals[e.category] || 0) + e.amount; });
   const top = Object.entries(catTotals).sort((a,b) => b[1]-a[1])[0];
@@ -691,7 +694,6 @@ function renderStats() {
     document.getElementById('topCatAmount').textContent = '';
   }
 
-  // Header
   document.getElementById('headerMeta').innerHTML =
     now.toLocaleDateString('en-US', { weekday:'long', month:'long', day:'numeric', year:'numeric' });
 }
@@ -760,10 +762,8 @@ function showToast(msg) {
   t._timer = setTimeout(() => t.classList.remove('show'), 2200);
 }
 
-// Set today's date as default
 document.getElementById('inputDate').valueAsDate = new Date();
-
-render();
+loadExpenses();
 </script>
 </body>
 </html>
